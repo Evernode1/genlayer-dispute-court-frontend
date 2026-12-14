@@ -5,9 +5,43 @@ import { TransactionStatus } from "genlayer-js/types";
 export const ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS || "";
 const NET = import.meta.env.VITE_GENLAYER_NETWORK || "studionet";
 export const NETWORK = NET;
-// No endpoint/RPC override: genlayer-js uses the chain definition's own
-// endpoint. Overriding it is what caused the old "Failed to fetch" bug.
-const chain = { studionet, localnet, testnetAsimov }[NET] || studionet;
+const baseChain = { studionet, localnet, testnetAsimov }[NET] || studionet;
+// Studionet JSON-RPC (same endpoint SkillProof uses). Browsers on some
+// networks/ad-blockers cannot reach studio.genlayer.com directly
+// ("An unknown RPC error occurred" / "Failed to fetch"), so the app talks
+// to a same-origin Vercel proxy (/api/rpc) first and falls back to the
+// direct endpoint. The proxy forwards to DIRECT_RPC server-side.
+export const DIRECT_RPC = baseChain.rpcUrls.default.http[0];
+export const PROXY_RPC =
+  typeof window !== "undefined" && NET === "studionet"
+    ? window.location.origin + "/api/rpc"
+    : DIRECT_RPC;
+// Clone the chain per client: genlayer-js mutates chain.rpcUrls when an
+// endpoint is set, and the imported chain object must stay pristine.
+const chainFor = (endpoint) => ({
+  ...baseChain,
+  rpcUrls: { default: { http: [endpoint] } },
+});
+const chain = chainFor(PROXY_RPC);
+const makeClient = (opts = {}) =>
+  createClient({ chain: chainFor(PROXY_RPC), ...opts });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Run fn against the proxy client, retrying, then the direct endpoint.
+async function withFallback(fn) {
+  let lastErr;
+  for (const endpoint of [PROXY_RPC, DIRECT_RPC]) {
+    if (endpoint === DIRECT_RPC && PROXY_RPC === DIRECT_RPC) break;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await fn(createClient({ chain: chainFor(endpoint) }));
+      } catch (e) {
+        lastErr = e;
+        await sleep(600 * (attempt + 1));
+      }
+    }
+  }
+  throw lastErr;
+}
 export const CHAIN_ID = chain.id;
 export const STUDIONET_CHAIN_ID = studionet.id; // 61999
 const GEN = 10n ** 18n;
@@ -38,21 +72,14 @@ const maybeJson = (x) => {
   try { return JSON.parse(x); } catch { return x; }
 };
 
-const reader = createClient({ chain });
 export const read = async (functionName, args = []) =>
-  plain(maybeJson(await reader.readContract({ address: ADDRESS, functionName, args })));
+  plain(maybeJson(await withFallback((c) => c.readContract({ address: ADDRESS, functionName, args }))));
 
-// Balance straight from the chain definition's endpoint, so a browser wallet
+// Balance via the same proxy/direct fallback as reads, so a browser wallet
 // sitting on another network can never skew the number.
 export async function getBalanceWei(address) {
-  const res = await fetch(chain.rpcUrls.default.http[0], {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "eth_getBalance", params: [address, "latest"] }),
-  });
-  const data = await res.json();
-  if (data.error) throw new Error(data.error.message || "Balance lookup failed");
-  return BigInt(data.result);
+  if (!address) return null;
+  return withFallback((c) => c.getBalance({ address }));
 }
 
 // Appeal bond: exactly max(1, deposit * 10%) base units, as the contract computes it.
@@ -67,11 +94,11 @@ export const appealBond = (deposit) => {
 export { generatePrivateKey };
 export const addressFromKey = (privateKey) => createAccount(privateKey).address;
 export const clientForBurner = (privateKey) =>
-  createClient({ chain, account: createAccount(privateKey) });
+  makeClient({ account: createAccount(privateKey) });
 // Browser wallet: account is the address and eth_* signing requests go to
 // that wallet's own EIP-1193 provider (not just window.ethereum).
 export const clientForInjected = (provider, account) =>
-  createClient({ chain, account, provider });
+  makeClient({ account, provider });
 
 export async function chainIdOf(provider) {
   try {
@@ -105,7 +132,7 @@ export async function ensureStudionet(provider) {
           chainId,
           chainName: "GenLayer Studionet",
           nativeCurrency: chain.nativeCurrency,
-          rpcUrls: chain.rpcUrls.default.http,
+          rpcUrls: [DIRECT_RPC],
           blockExplorerUrls: [chain.blockExplorers.default.url],
         }],
       });
