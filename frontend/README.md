@@ -17,10 +17,32 @@ npm install
 npm run dev
 ```
 
-Open the printed URL, connect MetaMask (the app adds/switches to GenLayer
-Studionet, chain 61999), and fund the account with GEN from the Studio
-faucet/accounts page. No custom RPC endpoint is configured: `genlayer-js`
-uses the chain definition's endpoint.
+Open the printed URL and connect a wallet (below), then fund the account with
+GEN from the Studio faucet/accounts page. No custom RPC endpoint is
+configured: `genlayer-js` uses the chain definition's endpoint.
+
+## Wallets
+
+The header **Connect wallet** button opens the same flow as SkillProof, with
+three ways in:
+
+1. **Create a built-in wallet** — a fresh key generated in the browser,
+   encrypted with your password (PBKDF2 + AES-GCM) and stored in
+   `localStorage` (`dc.wallet.v1`). Reloading shows **Unlock 0x…**; the
+   Account modal can reveal/copy the key, lock it, or forget it from this
+   device. Testnets only.
+2. **Import a private key** — an existing testnet key, stored encrypted the
+   same way.
+3. **Browser wallet** — any EVM wallet found via EIP-6963 (MetaMask, Rabby,
+   Coinbase Wallet, Trust, OKX, Phantom, Brave…), with phone deep links when
+   none is injected. Connecting asks the wallet to switch to GenLayer
+   Studionet (chain 61999), adding the chain if needed; a wrong network shows
+   an amber dot and a switch banner. The last browser wallet auto-reconnects
+   on reload (`dc.lastInjected`).
+
+Writes sign either with the built-in wallet's local `genlayer-js` account or
+through the browser wallet's own provider; reads always go to the chain
+definition's endpoint.
 
 ## What each screen does
 
@@ -39,11 +61,13 @@ uses the chain definition's endpoint.
 
 ```
 frontend/src/
-  App.jsx              shell: wallet, data loading, tabs/hash pages, transaction runner, activity log
-  genlayer.js          client, wei helpers, read/write wrappers, Studionet switch, error text
+  App.jsx              shell: data loading, tabs/hash pages, transaction runner, activity log
+  genlayer.js          clients (reader / built-in / browser wallet), wei helpers, Studionet switch
+  wallet.js            built-in wallet crypto (PBKDF2 + AES-GCM), EIP-6963 discovery, deep links
+  useWallet.js         wallet state machine: none / burner-locked / burner-unlocked / injected
   format.js            status labels, date and address helpers
   main.jsx             entry point with an error boundary
-  components/          Rail, Detail, OpenCase, Stats, Reputation, Admin
+  components/          Wallet (connect/unlock/account modals), Rail, Detail, OpenCase, Stats, Reputation, Admin
 ```
 
 ## Safety in the UI
@@ -61,5 +85,6 @@ frontend/src/
 Import this `frontend/` folder as a Vercel project (framework preset **Vite**,
 root directory `frontend`). Set `VITE_CONTRACT_ADDRESS` (and optionally
 `VITE_GENLAYER_NETWORK=studionet`) in Project → Settings → Environment
-Variables. Testnet only; never use a mainnet key. Wallet signing happens in
-the visitor's own injected wallet; the app holds no keys.
+Variables. Testnet only; never use a mainnet key. A built-in wallet's key
+never leaves the visitor's browser (encrypted at rest, decrypted in memory
+only while unlocked); browser-wallet signing happens in the visitor's wallet.

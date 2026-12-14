@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { ADDRESS, NETWORK, connectWallet, errText, fromWei, read, short } from "./genlayer.js";
+import { ADDRESS, NETWORK, errText, fromWei, read, short } from "./genlayer.js";
 import { FILTERS, LABEL, same } from "./format.js";
+import useWallet from "./useWallet.js";
+import WalletButton from "./components/Wallet.jsx";
 import Rail from "./components/Rail.jsx";
 import Detail from "./components/Detail.jsx";
 import OpenCase from "./components/OpenCase.jsx";
@@ -17,7 +19,7 @@ const parseHash = () => {
 };
 
 export default function App() {
-  const [wallet, setWallet] = useState(null);       // { account, client }
+  const wallet = useWallet();
   const [cfg, setCfg] = useState(null);
   const [stats, setStats] = useState(null);
   const [list, setList] = useState([]);
@@ -55,26 +57,33 @@ export default function App() {
     }
   }, [selId, list]);
 
-  const me = wallet?.account;
+  const me = wallet.address;
   const isOwner = same(me, stats?.owner);
   const page = route.page === "admin" && !isOwner ? "home" : route.page;
   const shown = filter ? list.filter((c) => c.status === filter) : list;
 
   async function run(label, fn) {
-    if (!wallet) { setMsg({ ok: false, text: "Connect your wallet first." }); return false; }
+    if (!wallet.client) {
+      setMsg({ ok: false, text: wallet.mode === "burner-locked" ? "Unlock your wallet first." : "Connect your wallet first." });
+      return false;
+    }
+    if (wallet.wrongNetwork) {
+      setMsg({ ok: false, text: "Your wallet is on a different network. Switch it to GenLayer Studionet first." });
+      return false;
+    }
     setBusy(label); setMsg(null);
     const note = (ok, hash) => setLog((l) => [{ label, ok, hash, at: Date.now() }, ...l].slice(0, 8));
     try {
       const hash = await fn(wallet.client);
       note(true, hash); setMsg({ ok: true, text: `${label} confirmed.` });
       await refresh();
+      wallet.refreshBalance();
       return true;
     } catch (e) {
       note(false); setMsg({ ok: false, text: `${label} failed: ${errText(e)}` });
       return false;
     } finally { setBusy(""); }
   }
-  const connect = async () => { try { setWallet(await connectWallet()); } catch (e) { setMsg({ ok: false, text: e.message }); } };
   const go = (p) => { window.location.hash = p; };
 
   if (!ADDRESS) return <main className="wrap"><h1>DisputeCourt</h1><p className="err">Set VITE_CONTRACT_ADDRESS in frontend/.env and restart.</p></main>;
@@ -83,8 +92,16 @@ export default function App() {
     <main className="wrap">
       <header className="top">
         <div><h1>DisputeCourt</h1><p className="sub">Staked two-sided disputes, judged by GenLayer validators.</p></div>
-        {wallet ? <span className="pill">{short(me)}{isOwner && " (owner)"}</span> : <button onClick={connect}>Connect wallet</button>}
+        <WalletButton w={wallet} isOwner={isOwner} />
       </header>
+
+      {wallet.wrongNetwork && (
+        <p className="banner">Your wallet is on a different network.
+          <button type="button" className="linkbtn" onClick={() => wallet.switchNetwork()}>
+            Switch to GenLayer Studionet</button>
+          {wallet.networkError && <> {wallet.networkError}</>}
+        </p>
+      )}
 
       {stats?.paused && <p className="banner">The contract is paused for new cases and joins. Evidence, ruling, appeal, and settlement still work.</p>}
       {stats && (

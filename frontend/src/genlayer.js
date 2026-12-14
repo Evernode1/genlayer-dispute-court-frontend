@@ -1,11 +1,15 @@
-import { createClient } from "genlayer-js";
+import { createAccount, createClient, generatePrivateKey } from "genlayer-js";
 import { studionet, localnet, testnetAsimov } from "genlayer-js/chains";
 import { TransactionStatus } from "genlayer-js/types";
 
 export const ADDRESS = import.meta.env.VITE_CONTRACT_ADDRESS || "";
 const NET = import.meta.env.VITE_GENLAYER_NETWORK || "studionet";
 export const NETWORK = NET;
+// No endpoint/RPC override: genlayer-js uses the chain definition's own
+// endpoint. Overriding it is what caused the old "Failed to fetch" bug.
 const chain = { studionet, localnet, testnetAsimov }[NET] || studionet;
+export const CHAIN_ID = chain.id;
+export const STUDIONET_CHAIN_ID = studionet.id; // 61999
 const GEN = 10n ** 18n;
 
 // Money is always BigInt wei, never floats.
@@ -38,41 +42,86 @@ const reader = createClient({ chain });
 export const read = async (functionName, args = []) =>
   plain(maybeJson(await reader.readContract({ address: ADDRESS, functionName, args })));
 
+// Balance straight from the chain definition's endpoint, so a browser wallet
+// sitting on another network can never skew the number.
+export async function getBalanceWei(address) {
+  const res = await fetch(chain.rpcUrls.default.http[0], {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "eth_getBalance", params: [address, "latest"] }),
+  });
+  const data = await res.json();
+  if (data.error) throw new Error(data.error.message || "Balance lookup failed");
+  return BigInt(data.result);
+}
+
 // Appeal bond: exactly max(1, deposit * 10%) base units, as the contract computes it.
 export const appealBond = (deposit) => {
   const bond = (BigInt(deposit || 0) * 1000n) / 10000n;
   return bond > 0n ? bond : 1n;
 };
 
-export const STUDIONET_CHAIN_ID = 61999;
-// Switch the injected wallet to Studionet, adding the chain if it is missing.
-export async function ensureStudionet() {
-  if (!window.ethereum || NET !== "studionet") return;
-  const chainId = "0x" + STUDIONET_CHAIN_ID.toString(16);
+// --- Wallet clients -------------------------------------------------------
+// Built-in wallet: a local genlayer-js account from the private key, so
+// writes are signed in the browser and sent to the chain endpoint.
+export { generatePrivateKey };
+export const addressFromKey = (privateKey) => createAccount(privateKey).address;
+export const clientForBurner = (privateKey) =>
+  createClient({ chain, account: createAccount(privateKey) });
+// Browser wallet: account is the address and eth_* signing requests go to
+// that wallet's own EIP-1193 provider (not just window.ethereum).
+export const clientForInjected = (provider, account) =>
+  createClient({ chain, account, provider });
+
+export async function chainIdOf(provider) {
   try {
-    await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
-  } catch (e) {
-    if (e?.code !== 4902) throw e;
-    await window.ethereum.request({
-      method: "wallet_addEthereumChain",
-      params: [{
-        chainId,
-        chainName: "GenLayer Studionet",
-        nativeCurrency: { name: "GEN", symbol: "GEN", decimals: 18 },
-        rpcUrls: ["https://studio.genlayer.com/api"],
-        blockExplorerUrls: ["https://explorer-studio.genlayer.com"],
-      }],
-    });
-  }
+    const t = await provider.request({ method: "eth_chainId" });
+    const n = typeof t === "number" ? t : parseInt(String(t), String(t).startsWith("0x") ? 16 : 10);
+    return Number.isFinite(n) ? n : null;
+  } catch { return null; }
 }
 
-export async function connectWallet() {
-  if (!window.ethereum) throw new Error("No wallet found. Install MetaMask and reload.");
-  const [account] = await window.ethereum.request({ method: "eth_requestAccounts" });
-  try { await ensureStudionet(); } catch { /* user may switch manually */ }
-  const client = createClient({ chain, account });
-  try { await client.connect(NET); } catch { /* network may already be added */ }
-  return { account, client };
+const isRejection = (e) => {
+  const code = e?.code ?? e?.data?.originalError?.code;
+  return code === 4001 || (code === -32000 && /reject|denied|cancel/i.test(e?.message || ""))
+    || /user (rejected|denied|cancel)/i.test(e?.message || "");
+};
+
+// Switch the browser wallet to GenLayer Studionet (chain 61999), adding the
+// chain first if the wallet does not know it yet.
+export async function ensureStudionet(provider) {
+  if (!provider || NET !== "studionet") return;
+  if ((await chainIdOf(provider)) === STUDIONET_CHAIN_ID) return;
+  const chainId = "0x" + STUDIONET_CHAIN_ID.toString(16);
+  const switchChain = () => provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
+  try {
+    await switchChain();
+  } catch (e) {
+    if (isRejection(e)) throw new Error("Switch your wallet to GenLayer Studionet to continue.");
+    try {
+      await provider.request({
+        method: "wallet_addEthereumChain",
+        params: [{
+          chainId,
+          chainName: "GenLayer Studionet",
+          nativeCurrency: chain.nativeCurrency,
+          rpcUrls: chain.rpcUrls.default.http,
+          blockExplorerUrls: [chain.blockExplorers.default.url],
+        }],
+      });
+    } catch (addErr) {
+      throw isRejection(addErr)
+        ? new Error("Add and switch to GenLayer Studionet in your wallet to continue.")
+        : new Error(addErr?.message || "Your wallet couldn't add the network.");
+    }
+  }
+  if ((await chainIdOf(provider)) !== STUDIONET_CHAIN_ID) {
+    try { await switchChain(); } catch (e) {
+      throw isRejection(e)
+        ? new Error("Switch your wallet to GenLayer Studionet to continue.")
+        : new Error("Your wallet is still on a different network. Switch it to GenLayer Studionet.");
+    }
+  }
 }
 
 export async function write(client, functionName, args = [], value = 0n) {
