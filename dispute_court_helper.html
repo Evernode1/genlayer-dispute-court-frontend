@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DisputeCourt — contract helper</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 760px; padding: 0 1rem; line-height: 1.55; color: #1a1a2e; }
+  code { background: #f0f0f5; padding: .1rem .35rem; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border: 1px solid #ddd; padding: .45rem .6rem; text-align: left; vertical-align: top; }
+  .tbd { color: #b45309; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>DisputeCourt</h1>
+<p>Staked AI dispute court on GenLayer: both parties stake matching deposits against 1–8 fixed weighted questions locked before staking, evidence is pinned as hash-verified snapshots, validators answer each question C/R/U under exact agreement, and the contract maps answers to one of five fixed splits — with a bonded, citation-verified appeal.</p>
+<p><strong>Network:</strong> GenLayer Studionet (testnet)<br>
+<strong>Contract address:</strong> <span class="tbd">TBD</span> — to be filled in after deployment.<br>
+<strong>Source:</strong> <code>contract/dispute_court.py</code> (identical copy at repository root: <code>dispute_court.py</code>). No constructor arguments.</p>
+<p>
+  <a href="https://studio.genlayer.com" target="_blank" rel="noreferrer">GenLayer Studio</a> ·
+  <a href="#" aria-disabled="true">Block explorer</a> <span class="tbd">(link TBD once the contract is deployed)</span>
+</p>
+<h2>Write functions</h2>
+<table><tr><th>Function</th><th>Purpose</th></tr>
+<tr><td><code>open_case(respondent, title, summary, questions_json, join_window_seconds, evidence_window_seconds) → u256 [payable]</code></td><td>Claimant stakes the deposit and locks the weighted questions; returns the case id.</td></tr>
+<tr><td><code>join_case(case_id) [payable]</code></td><td>Named respondent stakes exactly the matching deposit, consenting to the locked terms.</td></tr>
+<tr><td><code>decline_case(case_id) / cancel_case(case_id)</code></td><td>Pre-join exits; claimant refunded.</td></tr>
+<tr><td><code>claim_no_show(case_id)</code></td><td>Anyone, after the join deadline: claimant refunded, no-show recorded.</td></tr>
+<tr><td><code>submit_evidence(case_id, statement, evidence_urls_json)</code></td><td>Each party files a statement + 1–5 https URLs, pinned as SHA-256 hash-verified snapshots.</td></tr>
+<tr><td><code>lock_evidence(case_id)</code></td><td>A party makes its filing final; both locks unlock early ruling.</td></tr>
+<tr><td><code>rule(case_id)</code></td><td>Anyone: exact-agreement jury ruling, or deterministic default judgement for silence.</td></tr>
+<tr><td><code>accept_ruling(case_id)</code></td><td>A party waives appeal; both waivers unlock immediate settlement.</td></tr>
+<tr><td><code>appeal(case_id, grounds) [payable]</code></td><td>Either party, once, posting exactly a 10%-of-deposit bond.</td></tr>
+<tr><td><code>rule_appeal(case_id)</code></td><td>Anyone: stricter citation-verified recheck; final.</td></tr>
+<tr><td><code>settle(case_id)</code></td><td>Anyone: pot split + bond disposition + reputation.</td></tr>
+<tr><td><code>pause() / unpause()</code></td><td>Owner only; blocks only new commitments, never traps funds or clocks.</td></tr>
+</table>
+<h2>View functions</h2>
+<table><tr><th>Function</th><th>Returns</th></tr>
+<tr><td><code>get_case(id)</code></td><td>JSON record for one case (questions, snapshots, ruling, amounts).</td></tr>
+<tr><td><code>get_reputation(party)</code></td><td>JSON reputation record for an address.</td></tr>
+<tr><td><code>get_platform_stats()</code></td><td>JSON platform totals incl. next_case_id.</td></tr>
+<tr><td><code>get_config()</code></td><td>JSON constants a frontend needs (limits, windows, bond).</td></tr>
+<tr><td><code>preview_split(deposit, claimant_pct)</code></td><td>JSON deterministic pot-split preview.</td></tr>
+</table>
+<p>Full documentation: <code>README.md</code> · Design rationale: <code>DECISIONS.md</code></p>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# GenLayer Testing Suite (genlayer-test) configuration.
+# Direct-mode tests (tests/gltest/direct/) do not use this file: they run with
+# plain pytest, in-process, with no Studio/network. This config is for
+# Studio mode:  gltest tests/gltest/integration/ -v
+# Default network is a locally running GenLayer Studio (genlayer up).
+# studionet / studio_devnet are pre-configured by gltest (accounts are
+# auto-generated); select with:  gltest tests/gltest/integration/ --network studionet
+networks:
+  default: localnet
+  localnet:
+    url: "http://127.0.0.1:4000/api"
+    leader_only: false
+  studionet:
+    leader_only: false
+
+paths:
+  contracts: "contract"
+  artifacts: "artifacts"

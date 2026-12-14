@@ -1,0 +1,1 @@
+{"$schema":"https://openapi.vercel.sh/vercel.json","buildCommand":"npm run build","framework":"vite","headers":[{"headers":[{"key":"Cache-Control","value":"public, max-age=31536000, immutable"}],"source":"/assets/(.*)"}],"installCommand":"npm install","outputDirectory":"dist","rewrites":[{"destination":"/index.html","source":"/(.*)"}]}

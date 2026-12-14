@@ -1,0 +1,12 @@
+# Only needed for the gltest suites (tests/gltest/direct/, tests/gltest/integration/).
+# The 36 stdlib unit tests in tests/test_dispute_court.py need nothing.
+# Python >= 3.12 required by genlayer-test.
+#
+# Pinned to 0.29.0 on purpose: this contract targets the pre-v0.3 SDK
+# (gl.vm.run_nondet_unsafe, gl.message_raw). genlayer-test 0.30+
+# direct mode only loads the new v0.3 SDK layout and cannot deploy it.
+# Direct mode additionally pins the GenVM SDK to v0.2.16 in
+# tests/gltest/direct/conftest.py (sdk_version=...); first run downloads the
+# ~206 MB GenVM bundle into ~/.cache/gltest-direct.
+genlayer-test==0.29.0
+pytest>=8
