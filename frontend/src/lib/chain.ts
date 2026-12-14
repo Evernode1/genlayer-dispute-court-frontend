@@ -40,12 +40,53 @@ function writeClient(account: string) {
   });
 }
 
+export const STUDIONET_CHAIN_ID = 61999;
+export interface WalletState { address: string; chainId: number; network: string; onStudionet: boolean }
+const eth = () => {
+  if (!window.ethereum) throw new Error('No browser wallet found. Install MetaMask (or another injected EVM wallet), then connect to sign Studionet transactions.');
+  return window.ethereum;
+};
+export async function ensureStudionet(): Promise<void> {
+  const provider = eth();
+  const hexId = `0x${STUDIONET_CHAIN_ID.toString(16)}`;
+  try {
+    await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hexId }] });
+  } catch (e) {
+    if ((e as { code?: number })?.code === 4902) {
+      await provider.request({ method: 'wallet_addEthereumChain', params: [{
+        chainId: hexId, chainName: 'GenLayer Studionet',
+        nativeCurrency: { name: 'GEN Token', symbol: 'GEN', decimals: 18 },
+        rpcUrls: ['https://studio.genlayer.com/api'],
+        blockExplorerUrls: ['https://explorer-studio.genlayer.com'],
+      }] });
+    } else throw e;
+  }
+}
+export async function getWalletState(): Promise<WalletState | null> {
+  if (!window.ethereum) return null;
+  const accounts = (await window.ethereum.request({ method: 'eth_accounts' })) as string[];
+  if (!accounts?.length) return null;
+  const chainHex = (await window.ethereum.request({ method: 'eth_chainId' })) as string;
+  const chainId = parseInt(chainHex, 16);
+  return { address: accounts[0], chainId, onStudionet: chainId === STUDIONET_CHAIN_ID,
+    network: chainId === STUDIONET_CHAIN_ID ? 'GenLayer Studionet' : `Chain ${chainId}` };
+}
 export async function connectWallet(): Promise<string> {
-  if (!window.ethereum) throw new Error('No injected wallet found. Install MetaMask (or another EVM wallet) to sign Studionet transactions.');
-  const accounts = (await window.ethereum.request({ method: 'eth_requestAccounts' })) as string[];
+  const provider = eth();
+  const accounts = (await provider.request({ method: 'eth_requestAccounts' })) as string[];
   if (!accounts?.length) throw new Error('Wallet returned no account.');
+  await ensureStudionet();
   try { await writeClient(accounts[0]).connect('studionet'); } catch { /* SDK errors clearly at write time if chain is wrong */ }
   return accounts[0];
+}
+export async function disconnectWallet(): Promise<void> {
+  try { await window.ethereum?.request({ method: 'wallet_revokePermissions', params: [{ eth_accounts: {} }] }); }
+  catch { /* some wallets do not support revoke; local disconnect still applies */ }
+}
+export function onWalletChange(cb: () => void): () => void {
+  const provider = window.ethereum as unknown as { on?: (e: string, f: () => void) => void; removeListener?: (e: string, f: () => void) => void } | undefined;
+  provider?.on?.('accountsChanged', cb); provider?.on?.('chainChanged', cb);
+  return () => { provider?.removeListener?.('accountsChanged', cb); provider?.removeListener?.('chainChanged', cb); };
 }
 
 /* ---------------- amounts: GEN (UI) <-> base units (contract) -------- */
@@ -182,6 +223,14 @@ async function readCase(id: number): Promise<CourtCase> {
   return normaliseCase(raw, id);
 }
 export const fetchCase = readCase;
+export async function fetchReputation(party: string): Promise<Record<string, any>> {
+  const raw = await readClient().readContract({ address, functionName: 'get_reputation', args: [party] });
+  return (typeof raw === 'string' ? JSON.parse(raw) : raw) as Record<string, any>;
+}
+export async function fetchPlatformStats(): Promise<Record<string, any>> {
+  const raw = await readClient().readContract({ address, functionName: 'get_platform_stats', args: [] });
+  return (typeof raw === 'string' ? JSON.parse(raw) : raw) as Record<string, any>;
+}
 
 /**
  * Case IDs are sequential from 1 and get_platform_stats() exposes

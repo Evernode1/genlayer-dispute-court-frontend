@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CONTRACT_ADDRESS, IS_LIVE, appealBondWei, chain, connectWallet, fetchCase, fetchLiveCases,
+  CONTRACT_ADDRESS, IS_LIVE, appealBondWei, chain, connectWallet, disconnectWallet, ensureStudionet, fetchCase, fetchLiveCases, fetchPlatformStats, fetchReputation, getWalletState, onWalletChange,
   fmtWei, isAddress, parseGen, sameAddr, shortAddr, splitPot, type TxProgress,
 } from './lib/chain';
 import { DEMO_CASES, DEMO_CLAIMANT, DEMO_RESPONDENT, demoVerdict } from './lib/demo';
@@ -45,6 +45,12 @@ export default function App() {
   const [cases, setCases] = useState<CourtCase[]>(IS_LIVE ? [] : DEMO_CASES);
   const [selectedId, setSelectedId] = useState<number>(IS_LIVE ? 0 : DEMO_CASES[2].id);
   const [wallet, setWallet] = useState('');
+  const [walletChain, setWalletChain] = useState<number | null>(null);
+  const syncWallet = useCallback(async () => {
+    const st = await getWalletState().catch(() => null);
+    setWallet(st?.address ?? ''); setWalletChain(st?.chainId ?? null);
+  }, []);
+  useEffect(() => { if (IS_LIVE) { void syncWallet(); return onWalletChange(() => void syncWallet()); } }, [syncWallet]);
   const [demoRole, setDemoRole] = useState<DemoRole>('claimant');
   const [txs, setTxs] = useState<TxRecord[]>([]);
   const [busy, setBusy] = useState('');
@@ -54,6 +60,17 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [loadId, setLoadId] = useState('');
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  const [route, setRoute] = useState(() => window.location.hash.replace('#/','') || 'home');
+  useEffect(() => {
+    const onHash = () => { setRoute(window.location.hash.replace('#/','') || 'home'); window.scrollTo({top:0}); };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const [repAddr, setRepAddr] = useState('');
+  const [rep, setRep] = useState<Record<string, any> | null>(null);
+  const [platform, setPlatform] = useState<Record<string, any> | null>(null);
+  useEffect(() => { if (IS_LIVE && route==='stats') fetchPlatformStats().then(setPlatform).catch(()=>undefined); }, [route]);
+
 
   // open-case form — mirrors open_case(respondent, title, summary,
   // questions_json, join_window_seconds, evidence_window_seconds) payable
@@ -414,16 +431,24 @@ export default function App() {
   return (
     <div>
       <header className="topbar">
-        <a className="brand" href="#"><span className="logo">⚖</span>AI <b>Dispute Court</b></a>
-        <nav>
-          <a href="#cases">Cases</a><a href="#open">Open a case</a>
-          <a href="#activity">Activity</a><a href="#how">How it works</a><a href="#deploy">Deploy</a>
-        </nav>
+        <a className="brand" href="#/home"><span className="logo">⚖</span>AI <b>Dispute Court</b></a>
+        <nav>{[['home','Home'],['dashboard','Dashboard'],['open-case','Open Case'],['join','Join Case'],['evidence','Evidence'],['rule','Rule'],['appeal','Appeal'],['settle','Settle'],['reputation','Reputation'],['stats','Stats']].map(([r,label])=>(
+          <a key={r} href={`#/${r}`} className={route===r?'active':''}>{label}</a>))}</nav>
         {IS_LIVE ? (
-          <button className="ghost" disabled={!!busy}
-            onClick={() => void connectWallet().then(setWallet).catch((e: Error) => setError(e.message))}>
-            {wallet ? `Wallet ${shortAddr(wallet)}` : 'Connect wallet'}
-          </button>
+          wallet ? (
+            <span className="wallet-box">
+              <span className={`wallet-pill ${walletChain === 61999 ? '' : 'wrong'}`} title={wallet}>
+                ● {shortAddr(wallet)} · {walletChain === 61999 ? 'GenLayer Studionet' : `Wrong network (${walletChain ?? '?'})`}
+              </span>
+              {walletChain !== 61999 && <button className="ghost" onClick={() => void ensureStudionet().then(syncWallet).catch((e: Error) => setError(e.message))}>Switch to Studionet</button>}
+              <button className="ghost" onClick={() => void disconnectWallet().then(() => { setWallet(''); setWalletChain(null); })}>Disconnect</button>
+            </span>
+          ) : (
+            <button className="primary" disabled={!!busy}
+              onClick={() => void connectWallet().then(syncWallet).catch((e: Error) => setError(e.message))}>
+              Connect MetaMask / Wallet
+            </button>
+          )
         ) : (
           <label className="role-switch">Act as
             <select value={demoRole} onChange={(e) => setDemoRole(e.target.value as DemoRole)}>
@@ -446,8 +471,8 @@ export default function App() {
         )}
       </div>
 
-      <main>
-        <section className="hero">
+      <main data-route={route}>
+        <section className="hero" data-pages="home">
           <p className="eyebrow">GenLayer · Intelligent Contract · Studionet</p>
           <h1>Fixed questions in.<br />One <span className="grad">validator verdict</span> out.</h1>
           <p className="lede">
@@ -459,8 +484,8 @@ export default function App() {
             100/0, 70/30, 50/50, 30/70, or 0/100 split, with one bonded, citation-verified appeal.
           </p>
           <div className="hero-cta">
-            <a className="primary btn" href="#open">Open a case</a>
-            <a className="ghost btn" href="#cases">Browse cases</a>
+            <a className="primary btn" href="#/open-case">Open a case</a>
+            <a className="ghost btn" href="#/dashboard">Browse cases</a>
           </div>
           <ol className="lifecycle-strip">
             {['open_case', 'join_case', 'submit_evidence ×2', 'lock_evidence (optional)', 'rule',
@@ -468,6 +493,10 @@ export default function App() {
               <li key={s}><span>{i + 1}</span>{s}</li>
             ))}
           </ol>
+          <div className="feature-grid">
+            {[['open-case','Open Case','Stake a deposit and lock fixed weighted questions.'],['join','Join Case','Respondent matches the deposit exactly — or declines.'],['evidence','Evidence','Hash-pinned snapshots fetched live by validators.'],['rule','Rule','C/R/U answers snap to a fixed payout split.'],['appeal','Bonded Appeal','10% bond, verbatim citations, stricter recheck.'],['settle','Settle','Pot split, bond disposed, reputation updated.'],['reputation','Reputation','Win rates and history for any party address.'],['stats','Court Stats','Cases, rulings, appeals and GEN analytics.']].map(([r,t,d])=>(
+              <a key={r} className="feature-card" href={`#/${r}`}><b>{t}</b><span>{d}</span></a>))}
+          </div>
         </section>
 
         {error && (
@@ -475,7 +504,7 @@ export default function App() {
             <button aria-label="Dismiss" onClick={() => setError('')}>×</button></div>
         )}
 
-        <section className="stats-grid" aria-label="Court statistics">
+        <section className="stats-grid" aria-label="Court statistics" data-pages="home dashboard stats">
           <div className="stat"><strong>{stats.total}</strong><span>Cases {IS_LIVE ? 'loaded' : '(demo)'}</span></div>
           <div className="stat"><strong>{stats.active}</strong><span>Active</span></div>
           <div className="stat"><strong>{stats.settled}</strong><span>Settled</span></div>
@@ -483,7 +512,43 @@ export default function App() {
           <div className="stat"><strong>{fmtWei(stats.pot)} GEN</strong><span>Currently locked</span></div>
         </section>
 
-        <section id="cases" className="section">
+        {['join','evidence','rule','appeal','settle'].includes(route) && (
+          <div className="page-head"><h2>{{join:'Join Case',evidence:'Submit Evidence',rule:'Rule on Case',appeal:'Appeal Ruling',settle:'Settle Case'}[route]}</h2>
+          <p>Select a case below — only the actions for this step are shown. Every button calls the deployed DisputeCourt contract directly.</p></div>
+        )}
+        {route==='stats' && (
+          <div className="chart-card"><h2>Court Stats</h2>
+            {Object.entries(STATUS_LABEL).map(([k,label])=>{ const n=cases.filter((c)=>c.status===k).length; const max=Math.max(1,cases.length);
+              return (<div className="chart-row" key={k}><span>{label}</span><div className="chart-bar"><i style={{width:`${Math.max(2,(n/max)*100)}%`}}/></div><b>{n} cases</b></div>);})}
+            {platform && <p className="muted small">On-chain get_platform_stats(): {String(platform.cases)} cases · {String(platform.joined)} joined · {String(platform.ruled)} ruled · {String(platform.appeals)} appeals · {String(platform.settled)} settled · {String(platform.defaults)} defaults · deposited {fmtWei(String(platform.total_deposited))} GEN · paid out {fmtWei(String(platform.total_paid_out))} GEN · bonds forfeited {fmtWei(String(platform.total_bonds_forfeited))} GEN.</p>}
+          </div>
+        )}
+        {route==='reputation' && (
+          <section className="section" data-pages="reputation"><div className="page-head"><h2>Reputation</h2>
+          <p>Look up any party's on-chain record via get_reputation().</p></div>
+            <div className="card">
+              <label>Party address<input placeholder="0x…" value={repAddr} onChange={(e)=>setRepAddr(e.target.value)} /></label>
+              <div className="row-gap">
+                <button className="primary" disabled={!isAddress(repAddr.trim())} onClick={()=>{
+                  if (IS_LIVE) fetchReputation(repAddr.trim()).then(setRep).catch((e:Error)=>setError(e.message));
+                  else { const mine=cases.filter((c)=>sameAddr(c.claimant,repAddr.trim())||sameAddr(c.respondent,repAddr.trim()));
+                    setRep({party:repAddr.trim(),as_claimant:{opened:cases.filter((c)=>sameAddr(c.claimant,repAddr.trim())).length,settled:mine.filter((c)=>c.status==='settled').length,win_rate_pct:0},as_respondent:{joined:cases.filter((c)=>sameAddr(c.respondent,repAddr.trim())).length,settled:mine.filter((c)=>c.status==='settled').length,win_rate_pct:0}}); }
+                }}>Look up reputation</button>
+                {selected && <button className="ghost" onClick={()=>setRepAddr(selected.claimant)}>Use selected claimant</button>}
+                {selected && <button className="ghost" onClick={()=>setRepAddr(selected.respondent)}>Use selected respondent</button>}
+              </div>
+              {rep && <div className="stats-grid">
+                <div className="stat"><strong>{String(rep.as_claimant?.opened ?? 0)}</strong><span>Opened as claimant</span></div>
+                <div className="stat"><strong>{String(rep.as_claimant?.settled ?? 0)}</strong><span>Settled as claimant</span></div>
+                <div className="stat"><strong>{String(rep.as_claimant?.win_rate_pct ?? 0)}%</strong><span>Claimant win rate</span></div>
+                <div className="stat"><strong>{String(rep.as_respondent?.joined ?? 0)}</strong><span>Joined as respondent</span></div>
+                <div className="stat"><strong>{String(rep.as_respondent?.settled ?? 0)}</strong><span>Settled as respondent</span></div>
+                <div className="stat"><strong>{String(rep.as_respondent?.win_rate_pct ?? 0)}%</strong><span>Respondent win rate</span></div>
+              </div>}
+            </div>
+          </section>
+        )}
+        <section id="cases" className="section" data-pages="dashboard join evidence rule appeal settle">
           <div className="row-between">
             <h2>Cases</h2>
             {IS_LIVE && (
@@ -556,7 +621,7 @@ export default function App() {
           </div>
         </section>
 
-        <section id="open" className="section">
+        <section id="open" className="section" data-pages="open-case">
           <h2>Open a case</h2>
           <div className="create-grid">
             <div className="card">
@@ -632,7 +697,7 @@ export default function App() {
           </div>
         </section>
 
-        <section id="activity" className="section">
+        <section id="activity" className="section" data-pages="dashboard stats">
           <h2>Transaction activity</h2>
           {txs.length === 0
             ? <p className="muted">No actions yet this session. {IS_LIVE
@@ -661,7 +726,7 @@ export default function App() {
             )}
         </section>
 
-        <section id="how" className="section">
+        <section id="how" className="section" data-pages="home">
           <h2>How it works</h2>
           <div className="how-grid">
             {[
@@ -677,7 +742,7 @@ export default function App() {
           </div>
         </section>
 
-        <section id="deploy" className="section">
+        <section id="deploy" className="section" data-pages="home">
           <div className="deploy">
             <h2>Deploy on Vercel</h2>
             <ol className="deploy-steps">
@@ -929,16 +994,16 @@ function CaseDetail(p: DetailProps) {
       {/* ---- actions ---- */}
       {c.status === 'open' && (
         <div className="actions">
-          <button className="primary" disabled={!canJoin || !!p.busy} onClick={p.onJoin}>
+          <button data-action="join" className="primary" disabled={!canJoin || !!p.busy} onClick={p.onJoin}>
             {p.busy.startsWith('join_case') ? 'Joining…' : `Join case — match ${fmtWei(c.deposit)} GEN deposit`}
           </button>
-          <button className="ghost" disabled={!canDecline || !!p.busy} onClick={p.onDecline}>
+          <button data-action="join" className="ghost" disabled={!canDecline || !!p.busy} onClick={p.onDecline}>
             {p.busy.startsWith('decline_case') ? 'Declining…' : 'Decline (respondent)'}
           </button>
-          <button className="ghost" disabled={!canCancel || !!p.busy} onClick={p.onCancel}>
+          <button data-action="join" className="ghost" disabled={!canCancel || !!p.busy} onClick={p.onCancel}>
             {p.busy.startsWith('cancel_case') ? 'Cancelling…' : 'Cancel & reclaim (claimant)'}
           </button>
-          <button className="ghost" disabled={!canNoShow || !!p.busy} onClick={p.onNoShow}>
+          <button data-action="join settle" className="ghost" disabled={!canNoShow || !!p.busy} onClick={p.onNoShow}>
             {p.busy.startsWith('claim_no_show') ? 'Claiming…' : 'Claim no-show refund (anyone)'}
           </button>
           <span className="muted small">
@@ -960,10 +1025,10 @@ function CaseDetail(p: DetailProps) {
             placeholder={'Evidence URLs, one per line (1–5 unique public https links, at least one required)\nhttps://github.com/…'}
             value={p.evidenceUrls} onChange={(e) => p.setEvidenceUrls(e.target.value)} disabled={!canFile} />
           <div className="row-gap">
-            <button className="primary" disabled={!canFile || !!p.busy} onClick={p.onEvidence}>
+            <button data-action="evidence" className="primary" disabled={!canFile || !!p.busy} onClick={p.onEvidence}>
               {p.busy.startsWith('submit_evidence') ? 'Filing & pinning snapshots…' : hasEvidence(myEvidence) ? 'Replace evidence' : 'File evidence'}
             </button>
-            <button className="ghost" disabled={!canLock || !!p.busy} onClick={p.onLock}>
+            <button data-action="evidence" className="ghost" disabled={!canLock || !!p.busy} onClick={p.onLock}>
               {p.busy.startsWith('lock_evidence') ? 'Locking…' : 'Lock my evidence (final)'}
             </button>
           </div>
@@ -985,7 +1050,7 @@ function CaseDetail(p: DetailProps) {
 
       {c.status === 'active' && (
         <div className="actions">
-          <button className="primary" disabled={!ruleReady || !!p.busy} onClick={p.onRule}>
+          <button data-action="rule" className="primary" disabled={!ruleReady || !!p.busy} onClick={p.onRule}>
             {p.busy.startsWith('rule(') ? 'Validators ruling…' : 'Rule on this case (anyone)'}
           </button>
           <span className="muted small">
@@ -1002,7 +1067,7 @@ function CaseDetail(p: DetailProps) {
         <div className="inline-form">
           <strong>Accept or appeal{isParty ? ` as ${role}` : ''}</strong>
           <div className="row-gap">
-            <button className="ghost" disabled={!canAccept || !!p.busy} onClick={p.onAccept}>
+            <button data-action="settle appeal" className="ghost" disabled={!canAccept || !!p.busy} onClick={p.onAccept}>
               {p.busy.startsWith('accept_ruling') ? 'Accepting…' : myAccepted ? 'You accepted ✓' : 'Accept ruling (waive appeal)'}
             </button>
           </div>
@@ -1010,7 +1075,7 @@ function CaseDetail(p: DetailProps) {
             placeholder={`Appeal grounds (${LIMITS.groundsMin}–${LIMITS.groundsMax} chars): what did the ruling get wrong? Point at the specific pinned evidence or question…`}
             value={p.appealGrounds} onChange={(e) => p.setAppealGrounds(e.target.value)} disabled={!canAppeal} />
           <span className="muted small">{p.appealGrounds.trim().length}/{LIMITS.groundsMax} chars</span>
-          <button className="ghost" disabled={!canAppeal || !!p.busy} onClick={p.onAppeal}>
+          <button data-action="appeal" className="ghost" disabled={!canAppeal || !!p.busy} onClick={p.onAppeal}>
             {p.busy.startsWith('appeal(') ? 'Appealing…' : `Lodge appeal — bond exactly ${fmtWei(bond)} GEN (10% of deposit)`}
           </button>
           <span className="muted small">
@@ -1028,7 +1093,7 @@ function CaseDetail(p: DetailProps) {
 
       {c.status === 'appealed' && (
         <div className="actions">
-          <button className="primary" disabled={!!p.busy} onClick={p.onRuleAppeal}>
+          <button data-action="appeal rule" className="primary" disabled={!!p.busy} onClick={p.onRuleAppeal}>
             {p.busy.startsWith('rule_appeal') ? 'Validators rechecking…' : 'Rule on appeal — citation-verified recheck (anyone)'}
           </button>
           <span className="muted small">Same pinned evidence and questions; every C/R answer must cite a verbatim quote. The result is final.</span>
@@ -1037,7 +1102,7 @@ function CaseDetail(p: DetailProps) {
 
       {(c.status === 'ruled' || c.status === 'final_ruled') && (
         <div className="actions">
-          <button className="primary" disabled={!canSettle || !!p.busy} onClick={p.onSettle}>
+          <button data-action="settle" className="primary" disabled={!canSettle || !!p.busy} onClick={p.onSettle}>
             {p.busy.startsWith('settle') ? 'Settling…' : `Settle — split ${fmtWei(pot)} GEN pot (anyone)`}
           </button>
           <span className="muted small">

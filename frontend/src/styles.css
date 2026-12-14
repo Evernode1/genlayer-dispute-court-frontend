@@ -203,3 +203,48 @@ footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;paddin
 .snapshot-excerpt{margin:4px 0 8px}
 .snapshot-excerpt summary{cursor:pointer;color:var(--muted);font-size:.85rem}
 .snapshot-excerpt p{line-height:1.55;word-break:break-word}
+
+/* ===== multi-page premium shell ===== */
+.topbar{flex-wrap:wrap;gap:10px}
+.topbar nav{display:flex;gap:4px;flex-wrap:wrap;overflow-x:auto;max-width:100%}
+.topbar nav a{padding:7px 11px;border-radius:999px;white-space:nowrap}
+.topbar nav a.active{background:linear-gradient(135deg,#7c3aed,#06b6d4);color:#fff!important}
+main[data-route] section[data-pages]{display:none}
+main[data-route="home"] section[data-pages~="home"]{display:block}
+main[data-route="dashboard"] section[data-pages~="dashboard"]{display:block}
+main[data-route="create"] section[data-pages~="create"]{display:block}
+main[data-route="add-milestone"] section[data-pages~="add-milestone"]{display:block}
+main[data-route="fund"] section[data-pages~="fund"]{display:block}
+main[data-route="evidence"] section[data-pages~="evidence"]{display:block}
+main[data-route="judge"] section[data-pages~="judge"]{display:block}
+main[data-route="appeal"] section[data-pages~="appeal"]{display:block}
+main[data-route="finalize"] section[data-pages~="finalize"]{display:block}
+main[data-route="reputation"] section[data-pages~="reputation"]{display:block}
+main[data-route="stats"] section[data-pages~="stats"]{display:block}
+main[data-route="agreements"] section[data-pages~="agreements"]{display:block}
+main[data-route="open-case"] section[data-pages~="open-case"]{display:block}
+main[data-route="join"] section[data-pages~="join"]{display:block}
+main[data-route="rule"] section[data-pages~="rule"]{display:block}
+main[data-route="settle"] section[data-pages~="settle"]{display:block}
+
+.page-head{margin:26px 0 6px;padding:26px;border-radius:20px;background:linear-gradient(135deg,rgba(124,58,237,.16),rgba(6,182,212,.12));border:1px solid rgba(124,58,237,.35)}
+.page-head h2{margin:0 0 6px;font-size:30px}.page-head p{margin:0;opacity:.85;max-width:760px}
+.feature-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:18px 0}
+.feature-card{display:block;padding:18px;border-radius:16px;border:1px solid rgba(128,128,128,.3);text-decoration:none;color:inherit;background:rgba(128,128,128,.06);transition:transform .15s,border-color .15s}
+.feature-card:hover{transform:translateY(-3px);border-color:#7c3aed}
+.feature-card b{display:block;margin-bottom:6px}.feature-card span{opacity:.8;font-size:14px}
+.chart-card{padding:20px;border-radius:18px;border:1px solid rgba(128,128,128,.3);margin:16px 0}
+.chart-row{display:grid;grid-template-columns:190px 1fr 110px;gap:12px;align-items:center;margin:10px 0}
+.chart-bar{height:16px;border-radius:999px;background:rgba(128,128,128,.18);overflow:hidden}
+.chart-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#7c3aed,#06b6d4)}
+main[data-route="reputation"] .milestone,main[data-route="reputation"] .toolbar{display:none}
+
+main[data-route="join"] .actions button:not([data-action~="join"]),
+main[data-route="evidence"] .actions button:not([data-action~="evidence"]),
+main[data-route="rule"] .actions button:not([data-action~="rule"]),
+main[data-route="appeal"] .actions button:not([data-action~="appeal"]),
+main[data-route="settle"] .actions button:not([data-action~="settle"]){display:none}
+
+.wallet-box{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wallet-pill{padding:7px 12px;border-radius:999px;border:1px solid rgba(16,185,129,.6);font-size:13px}
+.wallet-pill.wrong{border-color:#f59e0b;color:#f59e0b}
