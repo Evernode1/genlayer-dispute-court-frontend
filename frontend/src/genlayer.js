@@ -152,8 +152,33 @@ export async function ensureStudionet(provider) {
 }
 
 export async function write(client, functionName, args = [], value = 0n) {
-  const hash = await client.writeContract({ address: ADDRESS, functionName, args, value });
-  await client.waitForTransactionReceipt({ hash, status: TransactionStatus.ACCEPTED, retries: 80, interval: 3000 });
+  // Studionet requires explicit transaction fees: a write without them
+  // reverts ("fees are required on this chain"). Estimate with a message-fee
+  // budget so payout/refund transfers inside settle/cancel can settle.
+  let est;
+  try {
+    est = await client.estimateTransactionFees({
+      leaderTimeunitsAllocation: 600n,
+      validatorTimeunitsAllocation: 600n,
+      totalMessageFees: 10n ** 18n,
+    });
+  } catch {
+    est = await client.estimateTransactionFees({
+      leaderTimeunitsAllocation: 600n,
+      validatorTimeunitsAllocation: 1200n,
+      totalMessageFees: 10n ** 18n,
+    });
+  }
+  const hash = await client.writeContract({
+    address: ADDRESS, functionName, args, value,
+    fees: { distribution: est.distribution, feeValue: est.feeValue },
+  });
+  const receipt = await client.waitForTransactionReceipt({
+    hash, status: TransactionStatus.ACCEPTED, retries: 80, interval: 3000,
+  });
+  if (receipt?.txExecutionResultName && receipt.txExecutionResultName !== "FINISHED_WITH_RETURN") {
+    throw new Error(functionName + " failed on-chain: " + receipt.txExecutionResultName);
+  }
   return hash;
 }
 
