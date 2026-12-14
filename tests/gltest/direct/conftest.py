@@ -34,7 +34,7 @@ sub-second per test.
 
 The shipped contract is deployed from a temp copy with two mechanical,
 documented rewrites (the file in contract/ is never modified):
-  1. header `py-genlayer:test` -> `py-genlayer:1jb45aa8...`, the real
+  1. header `py-genlayer:1jb45aa8ynh2a9c9xn3b7qqh8sm5q93hwfp7jqmwsfhh8jpz09h6` -> `py-genlayer:1jb45aa8...`, the real
      pre-v0.3 runner hash; direct mode cannot resolve the Studio
      `test` alias.
   2. `self.cases = TreeMap()` / `self.reputation = TreeMap()` lines
@@ -207,7 +207,7 @@ SDK_VERSION = "v0.2.16"
 def court(direct_vm, direct_deploy, direct_owner, direct_alice,
           direct_bob, direct_charlie, tmp_path):
     source = Path(CONTRACT_PATH).read_text()
-    source = source.replace("py-genlayer:test",
+    source = source.replace("py-genlayer:1jb45aa8ynh2a9c9xn3b7qqh8sm5q93hwfp7jqmwsfhh8jpz09h6",
                             "py-genlayer:" + RUNNER_HASH, 1)
     source = source.replace("        self.cases = TreeMap()\n", "")
     source = source.replace("        self.reputation = TreeMap()\n", "")

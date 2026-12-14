@@ -1,7 +1,20 @@
-# { "Depends": "py-genlayer:test" }
+# { "Depends": "py-genlayer:1jb45aa8ynh2a9c9xn3b7qqh8sm5q93hwfp7jqmwsfhh8jpz09h6" }
 from genlayer import *
 import hashlib
 import json
+
+# Sending GEN to a normal wallet (EOA) is an external message and must go
+# through the EVM contract interface, even though the recipient is not a
+# contract. gl.get_contract_at(...).emit_transfer is for Intelligent
+# Contracts only and fails consensus for EOA recipients on Studionet.
+@gl.evm.contract_interface
+class _Wallet:
+    class View:
+        pass
+
+    class Write:
+        pass
+
 
 # =============================================================================
 # DisputeCourt — two-sided staked disputes judged on fixed questions
@@ -729,7 +742,7 @@ class DisputeCourt(gl.Contract):
 
     def _transfer(self, to: Address, value: int) -> None:
         if value > 0:
-            gl.get_contract_at(to).emit_transfer(value=u256(value))
+            _Wallet(to).emit_transfer(value=u256(value))
 
     def _side_of(self, case: dict, sender: Address) -> str:
         if sender == Address(case["claimant"]):
@@ -760,8 +773,8 @@ class DisputeCourt(gl.Contract):
 
     @gl.public.write.payable
     def open_case(self, respondent: str, title: str, summary: str,
-                  questions_json: str, join_window_seconds: u256,
-                  evidence_window_seconds: u256) -> u256:
+                  questions_json: str, join_window_seconds: int,
+                  evidence_window_seconds: int) -> int:
         """Open a case and stake the claimant deposit. Returns the case id.
 
         The deposit is exactly msg.value. Questions, respondent, stake,
@@ -834,14 +847,14 @@ class DisputeCourt(gl.Contract):
         rep["as_claimant"]["deposited"] = str(
             int(rep["as_claimant"]["deposited"]) + deposit)
         self._save_reputation(claimant, rep)
-        return u256(record["id"])
+        return int(record["id"])
 
     @gl.public.write.payable
-    def join_case(self, case_id: u256) -> None:
+    def join_case(self, case_id: int) -> None:
         """Respondent stakes the matching deposit, accepting the terms."""
         if self.paused:
             _fail("contract is paused for new joins")
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] != "open":
             _fail("case is not awaiting the respondent")
         if gl.message.sender_address != Address(case["respondent"]):
@@ -866,13 +879,13 @@ class DisputeCourt(gl.Contract):
         self._save_reputation(respondent, rep)
 
     @gl.public.write
-    def decline_case(self, case_id: u256) -> None:
+    def decline_case(self, case_id: int) -> None:
         """Respondent explicitly refuses the terms; claimant refunded.
 
         Declining is an honest, visible refusal — recorded as such, not
         as a no-show. Not blocked by pause: it only returns funds.
         """
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] != "open":
             _fail("case is not awaiting the respondent")
         if gl.message.sender_address != Address(case["respondent"]):
@@ -887,14 +900,14 @@ class DisputeCourt(gl.Contract):
         self._transfer(Address(case["claimant"]), int(case["deposit"]))
 
     @gl.public.write
-    def cancel_case(self, case_id: u256) -> None:
+    def cancel_case(self, case_id: int) -> None:
         """Claimant withdraws before the respondent joins; deposit back.
 
         After joining there is no cancel path for either side: the
         evidence/ruling/default machinery is the only exit, so a party
         who sees the evidence going against them cannot rug-pull.
         """
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] != "open":
             _fail("only an unjoined case can be cancelled")
         if gl.message.sender_address != Address(case["claimant"]):
@@ -907,7 +920,7 @@ class DisputeCourt(gl.Contract):
         self._transfer(Address(case["claimant"]), int(case["deposit"]))
 
     @gl.public.write
-    def claim_no_show(self, case_id: u256) -> None:
+    def claim_no_show(self, case_id: int) -> None:
         """Respondent never joined: claimant refunded, no-show recorded.
 
         Anyone may call after the join deadline (keeper-friendly); the
@@ -915,7 +928,7 @@ class DisputeCourt(gl.Contract):
         claim time, joins were blocked, so no no-show is recorded against
         the respondent — pause must not manufacture defaults.
         """
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] != "open":
             _fail("case is not awaiting the respondent")
         if _now_seconds() <= case["join_deadline"]:
@@ -994,7 +1007,7 @@ class DisputeCourt(gl.Contract):
         return snapshots
 
     @gl.public.write
-    def submit_evidence(self, case_id: u256, statement: str,
+    def submit_evidence(self, case_id: int, statement: str,
                         evidence_urls_json: str) -> None:
         """File (or, before the deadline, replace) a side's evidence.
 
@@ -1005,7 +1018,7 @@ class DisputeCourt(gl.Contract):
         lock_evidence() makes a filing final. Allowed while paused:
         blocking evidence would manufacture a default.
         """
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         side = self._side_of(case, gl.message.sender_address)
         if side == "":
             _fail("only a party to the case can submit evidence")
@@ -1033,9 +1046,9 @@ class DisputeCourt(gl.Contract):
         self._save_case(case)
 
     @gl.public.write
-    def lock_evidence(self, case_id: u256) -> None:
+    def lock_evidence(self, case_id: int) -> None:
         """Make your filed evidence final. Both locks unlock early ruling."""
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         side = self._side_of(case, gl.message.sender_address)
         if side == "":
             _fail("only a party to the case can lock evidence")
@@ -1232,7 +1245,7 @@ class DisputeCourt(gl.Contract):
                 self.default_count = self.default_count + u256(1)
 
     @gl.public.write
-    def rule(self, case_id: u256) -> None:
+    def rule(self, case_id: int) -> None:
         """Rule on a case. Anyone may call (keeper-friendly).
 
         Callable once the evidence deadline has passed, or earlier if
@@ -1241,7 +1254,7 @@ class DisputeCourt(gl.Contract):
         of convening a jury. Funds do not move yet for jury rulings —
         see accept_ruling / appeal / settle. Allowed while paused.
         """
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] != "active":
             _fail("case is not awaiting a ruling")
         now = _now_seconds()
@@ -1283,9 +1296,9 @@ class DisputeCourt(gl.Contract):
         self._save_case(case)
 
     @gl.public.write
-    def accept_ruling(self, case_id: u256) -> None:
+    def accept_ruling(self, case_id: int) -> None:
         """A party waives their appeal right. Both waivers unlock settle."""
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] != "ruled":
             _fail("no ruling awaiting acceptance")
         side = self._side_of(case, gl.message.sender_address)
@@ -1295,13 +1308,13 @@ class DisputeCourt(gl.Contract):
         self._save_case(case)
 
     @gl.public.write.payable
-    def appeal(self, case_id: u256, grounds: str) -> None:
+    def appeal(self, case_id: int, grounds: str) -> None:
         """Appeal a jury ruling once, posting a bond of 10% of the deposit.
 
         Allowed while paused: blocking an appeal would let the appeal
         clock run out, which is exactly the trapping pause must not do.
         """
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] != "ruled":
             _fail("only a ruled case can be appealed")
         if case["ruling_kind"] != "jury":
@@ -1335,7 +1348,7 @@ class DisputeCourt(gl.Contract):
         self.appeal_count = self.appeal_count + u256(1)
 
     @gl.public.write
-    def rule_appeal(self, case_id: u256) -> None:
+    def rule_appeal(self, case_id: int) -> None:
         """Stricter recheck of an appealed ruling. Anyone may call.
 
         Same pinned evidence, same fixed questions, exact answer
@@ -1343,7 +1356,7 @@ class DisputeCourt(gl.Contract):
         snapshots. The new ruling is final; bond disposition is decided
         here and executed in settle().
         """
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] != "appealed":
             _fail("case is not awaiting an appeal ruling")
         verdict = self._run_jury(case, case["appeal_grounds"])
@@ -1363,14 +1376,14 @@ class DisputeCourt(gl.Contract):
     # -- settlement --------------------------------------------------------------
 
     @gl.public.write
-    def settle(self, case_id: u256) -> None:
+    def settle(self, case_id: int) -> None:
         """Split the pot by the final ruling. Anyone may call.
 
         Allowed immediately from final_ruled and from default rulings,
         or from a jury ruling once both parties accepted or the appeal
         window expired. Never blocked by pause.
         """
-        case = self._load_case(case_id)
+        case = self._load_case(u256(case_id))
         if case["status"] == "ruled":
             both_accepted = (case["claimant_accepted"]
                              and case["respondent_accepted"])
@@ -1451,11 +1464,11 @@ class DisputeCourt(gl.Contract):
     # -- views (JSON strings: precise amounts, frontend-friendly) --------------
 
     @gl.public.view
-    def get_case(self, case_id: u256) -> str:
-        return json.dumps(self._load_case(case_id), sort_keys=True)
+    def get_case(self, case_id: int) -> dict:
+        return self._load_case(u256(case_id))
 
     @gl.public.view
-    def get_reputation(self, party: str) -> str:
+    def get_reputation(self, party: str) -> dict:
         address = _parse_address(party, "party")
         record = self._load_reputation(address)
         record["party"] = str(address)
@@ -1463,11 +1476,11 @@ class DisputeCourt(gl.Contract):
             settled = record[role]["settled"]
             record[role]["win_rate_pct"] = (
                 record[role]["won"] * 100 // settled if settled > 0 else 0)
-        return json.dumps(record, sort_keys=True)
+        return record
 
     @gl.public.view
-    def get_platform_stats(self) -> str:
-        return json.dumps({
+    def get_platform_stats(self) -> dict:
+        return {
             "owner": str(self.owner),
             "paused": self.paused,
             "next_case_id": int(self.next_case_id),
@@ -1481,12 +1494,12 @@ class DisputeCourt(gl.Contract):
             "total_deposited": str(self.total_deposited),
             "total_paid_out": str(self.total_paid_out),
             "total_bonds_forfeited": str(self.total_bonds_forfeited),
-        }, sort_keys=True)
+        }
 
     @gl.public.view
-    def get_config(self) -> str:
+    def get_config(self) -> dict:
         """Every constant a frontend needs to drive the full lifecycle."""
-        return json.dumps({
+        return {
             "max_questions": MAX_QUESTIONS,
             "max_evidence_urls": MAX_EVIDENCE_URLS,
             "max_snapshot_chars_per_url": MAX_SNAPSHOT_CHARS_PER_URL,
@@ -1512,21 +1525,21 @@ class DisputeCourt(gl.Contract):
                 "claim_no_show (respondent never joins)",
                 "rule after evidence deadline (missing evidence)",
             ],
-        }, sort_keys=True)
+        }
 
     @gl.public.view
-    def preview_split(self, deposit: u256, claimant_pct: u256) -> str:
+    def preview_split(self, deposit: int, claimant_pct: int) -> dict:
         """Deterministic split preview so UIs never reimplement the maths."""
         pct = int(claimant_pct)
         if pct not in ALLOWED_CLAIMANT_PCTS:
             _fail("claimant_pct must be one of 100, 70, 50, 30, 0")
         deposit_int = int(deposit)
         claimant_amount, respondent_amount = _split_pot(deposit_int, pct)
-        return json.dumps({
+        return {
             "deposit": str(deposit_int),
             "pot": str(2 * deposit_int),
             "claimant_pct": pct,
             "claimant_amount": str(claimant_amount),
             "respondent_amount": str(respondent_amount),
             "appeal_bond": str(_appeal_bond(deposit_int)),
-        }, sort_keys=True)
+        }
